@@ -188,7 +188,7 @@ function relToStore(fromId, otherId, label) {
 function haystack(p) {
   const fields = [
     ['Naam', p.name], ['Roepnaam', p.nickname], ['Kring', p.circle], ['Tags', p.tags],
-    ['Notities', p.notes], ['E-mail', p.email], ['Adres', p.address], ['Verjaardag', formatDate(p.birthday)],
+    ['Notities', p.notes], ['Woonplaats', p.city], ['Verjaardag', formatDate(p.birthday)],
   ];
   for (const f of S.facts) if (f.person_id === p.id) fields.push([f.category, f.value]);
   for (const e of S.events) if (e.person_id === p.id) fields.push(['Datum', `${e.label} ${formatDate(e.date)}`]);
@@ -456,7 +456,7 @@ function renderDetail() {
   const el = $('#detail');
   if (S.isNew) {
     el.hidden = false;
-    el.innerHTML = editForm({ name: '', nickname: '', birthday: '', circle: '', tags: '', phone: '', email: '', address: '', notes: '' }, true);
+    el.innerHTML = editForm({ name: '', nickname: '', birthday: '', circle: '', tags: '', city: '', notes: '' }, true);
     el.querySelector('input[name=name]')?.focus();
     return;
   }
@@ -495,9 +495,7 @@ function renderDetail() {
 
     <div class="facts-grid">
       ${p.birthday ? `<div><span class="k">Verjaardag</span>${esc(formatDate(p.birthday))}${a !== null ? ` <span class="muted">(${a})</span>` : ''}</div>` : ''}
-      ${p.phone ? `<div><span class="k">Telefoon</span><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a></div>` : ''}
-      ${p.email ? `<div><span class="k">E-mail</span><a href="mailto:${esc(p.email)}">${esc(p.email)}</a></div>` : ''}
-      ${p.address ? `<div><span class="k">Adres</span>${esc(p.address)}</div>` : ''}
+      ${p.city ? `<div><span class="k">Woonplaats</span><button class="link" data-search="${esc(p.city)}" title="Wie woont er nog meer?">${esc(p.city)}</button></div>` : ''}
       ${p.tags ? `<div><span class="k">Tags</span>${p.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => `<button class="tag" data-search="${esc(t)}">${esc(t)}</button>`).join(' ')}</div>` : ''}
     </div>
     ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
@@ -590,9 +588,8 @@ function editForm(p, isNew) {
           ${REL_OPTIONS.map((t) => `<option value="${esc(t)}">ik ben ${esc(t)} deze persoon</option>`).join('')}
         </select></label>` : ''}
       <label>Tags <input name="tags" value="${esc(p.tags)}" placeholder="komma-gescheiden, bv. hardlopen, studieclub"></label>
-      <label>Telefoon <input name="phone" value="${esc(p.phone)}"></label>
-      <label>E-mail <input name="email" type="email" value="${esc(p.email)}"></label>
-      <label>Adres <input name="address" value="${esc(p.address)}"></label>
+      <label>Woonplaats <input name="city" list="cities" value="${esc(p.city)}"></label>
+      <datalist id="cities">${[...new Set(S.people.map((x) => x.city).filter(Boolean))].sort().map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <label>Notities <textarea name="notes" rows="4">${esc(p.notes)}</textarea></label>
       <div class="form-actions">
         <button type="submit" class="primary">${isNew ? 'Toevoegen' : 'Opslaan'}</button>

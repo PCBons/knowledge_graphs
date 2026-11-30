@@ -35,9 +35,7 @@ db.exec(`
     birthday TEXT DEFAULT '',          -- 'YYYY-MM-DD' of '0000-MM-DD' (jaar onbekend)
     circle TEXT DEFAULT '',            -- familie, vrienden, werk, ...
     tags TEXT DEFAULT '',              -- komma-gescheiden
-    phone TEXT DEFAULT '',
-    email TEXT DEFAULT '',
-    address TEXT DEFAULT '',
+    city TEXT DEFAULT '',              -- woonplaats
     notes TEXT DEFAULT '',
     is_me INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now')),
@@ -79,6 +77,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_rel_b ON relationships(b_id);
 `);
 
+// Migratie: oudere databases hebben nog geen woonplaats-kolom.
+if (!db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'city')) {
+  db.exec("ALTER TABLE people ADD COLUMN city TEXT DEFAULT ''");
+}
+
 // Zorg dat er altijd een "Ik"-knoop is: daarmee leg je je eigen band met iedereen vast.
 if (!db.prepare('SELECT id FROM people WHERE is_me = 1').get()) {
   db.prepare("INSERT INTO people (name, is_me, circle) VALUES ('Ik', 1, 'ik')").run();
@@ -86,7 +89,7 @@ if (!db.prepare('SELECT id FROM people WHERE is_me = 1').get()) {
 
 // Per tabel welke kolommen via de API geschreven mogen worden.
 const TABLES = {
-  people: ['name', 'nickname', 'birthday', 'circle', 'tags', 'phone', 'email', 'address', 'notes'],
+  people: ['name', 'nickname', 'birthday', 'circle', 'tags', 'city', 'notes'],
   facts: ['person_id', 'category', 'value'],
   relationships: ['a_id', 'b_id', 'type', 'notes'],
   events: ['person_id', 'label', 'date', 'yearly'],
