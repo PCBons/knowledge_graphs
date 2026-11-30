@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Kenniskaart</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Inloggen -->
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <h1>Kenniskaart</h1>
+      <p class="muted">De mensen om je heen, en wat je over ze weet.</p>
+      <input type="password" id="login-password" placeholder="Wachtwoord" autocomplete="current-password" required autofocus>
+      <button type="submit" class="primary">Inloggen</button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </div>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand">Kenniskaart</div>
+      <div class="search">
+        <input type="search" id="search" placeholder="Zoek op naam, interesse, voorkeur, relatie…  ( / )" autocomplete="off">
+      </div>
+      <div class="actions">
+        <button id="btn-add" class="primary">+ Persoon</button>
+        <details class="menu">
+          <summary title="Meer">⋯</summary>
+          <div class="menu-items">
+            <button id="btn-fit">Graaf passend maken</button>
+            <a href="/api/export" id="btn-export">Backup downloaden (JSON)</a>
+            <label class="as-button">Backup terugzetten…<input type="file" id="import-file" accept="application/json" hidden></label>
+            <button id="btn-logout">Uitloggen</button>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div id="circle-filters" class="filters"></div>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <div class="tabs">
+          <button data-tab="list" class="active">Mensen</button>
+          <button data-tab="upcoming">Binnenkort</button>
+          <button data-tab="gaps">Kennisgaten</button>
+        </div>
+        <div id="tab-list" class="tab-body"></div>
+        <div id="tab-upcoming" class="tab-body" hidden></div>
+        <div id="tab-gaps" class="tab-body" hidden></div>
+      </aside>
+
+      <section id="graph" class="graph"></section>
+
+      <aside id="detail" class="detail" hidden></aside>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/vendor/vis-network.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

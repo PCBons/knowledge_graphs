@@ -1,0 +1,23 @@
+{
+  "name": "kenniskaart",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kenniskaart van vrienden en familie: een love map voor al je relaties",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PCBons/knowledge_graphs.git"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "vis-network": "^10.1.5"
+  }
+}
