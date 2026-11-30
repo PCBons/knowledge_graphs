@@ -5,8 +5,9 @@ Een persoonlijke kenniskaart van vrienden en familie: een soort *love map* (à l
 ## Wat het kan
 
 - **Interactieve graaf** van alle mensen en hun onderlinge relaties (familie, vrienden, werk…), gekleurd per kring. Klik op iemand voor het profiel.
-- **Zoeken door alles**: namen, interesses, voorkeuren, notities, tags en relaties (`/` om te zoeken). Treffers lichten op in de graaf.
-- **Profielen** met love-map-categorieën: interesses, houdt van / niet van, eten & drinken, cadeau-ideeën, dromen & doelen, zorgen & stress, werk, levensverhaal, gezondheid, en *om op terug te komen*. Eigen categorieën kan ook.
+- **Zoeken door alles**: namen, interesses, voorkeuren, notities, groepen en relaties (`/` om te zoeken). Treffers lichten op in de graaf.
+- **Profielen** met love-map-categorieën: interesses, houdt van / niet van, eten & drinken, cadeau-ideeën, dromen & doelen, zorgen & stress, werk, levensverhaal, gezondheid, en *om op terug te komen*. Eigen categorieën kan ook. Meerdere waarden scheid je met komma's (*pizza, curry, ijsjes*); wie dezelfde waarde heeft, hangt in de graaf aan dezelfde knoop.
+- **Groepen & context**: hoe iemand in je leven past (*studieclub*, *via Sanne*, *kan oppassen*). Klik erop en je ziet wie er nog meer bij hoort.
 - **Relaties** met richting waar dat nodig is (`ouder van` ↔ `kind van`). Er is een "Ik"-knoop, zodat je ook je eigen band met iedereen vastlegt.
 - **Binnenkort**: verjaardagen en belangrijke data (jaarlijks of eenmalig) in de komende 90 dagen.
 - **Kennisgaten**: wie je het minst kent, met een vraag om eens te stellen.

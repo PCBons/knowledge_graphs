@@ -190,7 +190,7 @@ function relToStore(fromId, otherId, label) {
 // ---------- Zoeken ----------
 function haystack(p) {
   const fields = [
-    ['Naam', p.name], ['Roepnaam', p.nickname], ['Kring', p.circle], ['Tags', p.tags],
+    ['Naam', p.name], ['Roepnaam', p.nickname], ['Kring', p.circle], ['Groepen & context', p.tags],
     ['Notities', p.notes], ['Woonplaats', p.city], ['Verjaardag', formatDate(p.birthday)],
   ];
   for (const f of S.facts) if (f.person_id === p.id) fields.push([f.category, f.value]);
@@ -237,17 +237,17 @@ function highlight(text, maxLen = 90) {
 }
 
 // ---------- Kennisgraaf-model ----------
-// Naast mensen zijn er "begrippen": losse interesses, voorkeuren, tags, woonplaatsen en kringen.
+// Naast mensen zijn er "begrippen": losse interesses, voorkeuren, groepen, woonplaatsen en kringen.
 // Mensen met hetzelfde begrip (bv. "pizza") hangen aan dezelfde knoop.
 const KIND_COLORS = {
   "Interesses & hobby's": '#2563eb', 'Houdt van': '#16a34a', 'Houdt niet van': '#dc2626',
   'Eten & drinken': '#ea580c', 'Cadeau-ideeën': '#db2777', 'Dromen & doelen': '#7c3aed',
   'Zorgen & stress': '#ca8a04', 'Werk & studie': '#0d9488', 'Levensverhaal': '#9333ea',
   'Gezondheid': '#e11d48', 'Om op terug te komen': '#0284c7', 'Overig': '#64748b',
-  'Tag': '#475569', 'Woonplaats': '#0891b2',
+  'Groep': '#475569', 'Woonplaats': '#0891b2',
 };
 const kindColor = (kind) => KIND_COLORS[kind] || (kind?.startsWith('Kring ') ? circleColor(kind.slice(6)) : circleColor(kind));
-const kindLabel = (kind) => (kind?.startsWith('Kring ') ? 'Kring' : kind);
+const kindLabel = (kind) => (kind?.startsWith('Kring ') ? 'Kring' : kind === 'Groep' ? 'Groep & context' : kind);
 
 // "pizza, curry, ijsjes" → drie losse waarden. Lange zinnen blijven één geheel.
 function factItems(value) {
@@ -282,7 +282,7 @@ function buildModel() {
 
   for (const p of S.people) nodes.set('p:' + p.id, { id: 'p:' + p.id, type: 'person', person: p });
   for (const p of S.people) {
-    for (const t of String(p.tags || '').split(',').map((s) => s.trim()).filter(Boolean)) attach(p, conceptKey(t), t, 'Tag');
+    for (const t of String(p.tags || '').split(',').map((s) => s.trim()).filter(Boolean)) attach(p, conceptKey(t), t, 'Groep');
     if (p.city) attach(p, conceptKey(p.city), p.city, 'Woonplaats');
     if (p.circle && !p.is_me) attach(p, 'k:' + norm(p.circle), p.circle, 'Kring ' + norm(p.circle));
   }
@@ -296,7 +296,7 @@ function buildModel() {
   }
   for (const c of nodes.values()) {
     // Bij gelijke stand wint een love-map-categorie van een tag (bepaalt de kleur).
-    const weight = ([k, n]) => n + (k === 'Tag' ? 0 : 0.5);
+    const weight = ([k, n]) => n + (k === 'Groep' ? 0 : 0.5);
     if (c.type === 'concept') c.kind = Object.entries(c.kinds).sort((a, b) => weight(b) - weight(a))[0][0];
   }
   return { nodes, adj, edges: [...edges.values()] };
@@ -403,7 +403,7 @@ function relEdge(r, faded) {
 }
 
 function conceptLabel(c) {
-  const prefix = c.kind === 'Woonplaats' ? '📍 ' : c.kind === 'Tag' ? '#' : '';
+  const prefix = c.kind === 'Woonplaats' ? '📍 ' : c.kind === 'Groep' ? '#' : '';
   const text = c.label.length > 60 ? c.label.slice(0, 57) + '…' : c.label;
   return prefix + text;
 }
@@ -543,7 +543,7 @@ function renderConceptDetail(el) {
   el.hidden = false;
   el.innerHTML = `
     <div class="detail-head">
-      <span class="avatar lg concept" style="background:${kindColor(c.kind)}">${esc(c.kind === 'Woonplaats' ? '📍' : c.kind === 'Tag' ? '#' : c.label[0]?.toUpperCase())}</span>
+      <span class="avatar lg concept" style="background:${kindColor(c.kind)}">${esc(c.kind === 'Woonplaats' ? '📍' : c.kind === 'Groep' ? '#' : c.label[0]?.toUpperCase())}</span>
       <div class="detail-title">
         <h2>${esc(c.label)}</h2>
         <div>${kinds.map((k) => `<span class="badge" style="--c:${kindColor(k)}">${esc(kindLabel(k))}</span>`).join(' ')}</div>
@@ -752,7 +752,7 @@ function renderDetail() {
     <div class="facts-grid">
       ${p.birthday ? `<div><span class="k">Verjaardag</span>${esc(formatDate(p.birthday))}${a !== null ? ` <span class="muted">(${a})</span>` : ''}</div>` : ''}
       ${p.city ? `<div><span class="k">Woonplaats</span><button class="link" data-concept="${esc(conceptKey(p.city))}" title="Wie woont er nog meer?">${esc(p.city)}</button></div>` : ''}
-      ${p.tags ? `<div><span class="k">Tags</span>${p.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => `<button class="tag" data-concept="${esc(conceptKey(t))}">${esc(t)}</button>`).join(' ')}</div>` : ''}
+      ${p.tags ? `<div><span class="k">Groepen</span>${p.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => `<button class="tag" data-concept="${esc(conceptKey(t))}">${esc(t)}</button>`).join(' ')}</div>` : ''}
     </div>
     ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
 
@@ -853,7 +853,8 @@ function editForm(p, isNew) {
           <option value="">(niet vastleggen)</option>
           ${REL_OPTIONS.map((t) => `<option value="${esc(t)}">ik ben ${esc(t)} deze persoon</option>`).join('')}
         </select></label>` : ''}
-      <label>Tags <input name="tags" value="${esc(p.tags)}" placeholder="komma-gescheiden, bv. hardlopen, studieclub"></label>
+      <label>Groepen & context <input name="tags" value="${esc(p.tags)}" placeholder="bv. studieclub, via Sanne, kan oppassen">
+        <span class="field-hint">Hoe past deze persoon in jouw leven? Groepen, hoe je elkaar kent, praktische dingen. Wat iemand leuk vindt hoort bij "Wat je weet". Scheid met komma's.</span></label>
       <label>Woonplaats <input name="city" list="cities" value="${esc(p.city)}"></label>
       <datalist id="cities">${[...new Set(S.people.map((x) => x.city).filter(Boolean))].sort().map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <label>Notities <textarea name="notes" rows="4">${esc(p.notes)}</textarea></label>
