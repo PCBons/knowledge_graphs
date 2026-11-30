@@ -340,6 +340,12 @@ function initGraph() {
   network.on('click', (e) => {
     if (e.nodes[0]) focusOn(e.nodes[0]);
   });
+  // Rechtsklik ergens in de graaf: één niveau terug.
+  $('#graph').addEventListener('contextmenu', (e) => {
+    if (!S.focus) return; // in het overzicht gewoon het normale menu
+    e.preventDefault();
+    goBack();
+  });
 }
 
 let pendingLayout = false;
@@ -362,6 +368,11 @@ function focusOn(id) {
   else { S.selectedConcept = id; S.selected = null; }
   if (changed) clearGraph();
   render();
+}
+
+function goBack() {
+  if (S.trail.length > 1) focusOn(S.trail[S.trail.length - 2]);
+  else if (S.focus) resetFocus();
 }
 
 function resetFocus() {
@@ -539,7 +550,7 @@ function renderGraphBar(wantNodes) {
   }).join('<span class="sep">›</span>');
   $('#graph-bar').innerHTML = `
     <button class="reset" data-action="reset" ${S.focus ? '' : 'disabled'} title="Terug naar het overzicht (Esc)">⟲ Overzicht</button>
-    ${S.focus ? `<div class="crumbs">${crumbs}</div>` : `<span class="hint-inline">Klik op iemand om in te zoomen</span>`}`;
+    ${S.focus ? `<div class="crumbs">${crumbs}</div><span class="hint-inline">rechtsklik = terug</span>` : `<span class="hint-inline">Klik op iemand om in te zoomen</span>`}`;
   const legend = $('#graph-legend');
   legend.innerHTML = [...kinds].map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)}</span>`).join('');
   legend.hidden = !kinds.size;
