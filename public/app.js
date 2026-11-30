@@ -286,6 +286,13 @@ function buildModel() {
     if (p.city) attach(p, conceptKey(p.city), p.city, 'Woonplaats');
     if (p.circle && !p.is_me) attach(p, 'k:' + norm(p.circle), p.circle, 'Kring ' + norm(p.circle));
   }
+  // Kringen zijn jouw kringen: jij hoort er zelf ook bij.
+  const self = me();
+  if (self) {
+    for (const key of [...nodes.keys()].filter((k) => k.startsWith('k:'))) {
+      attach(self, key, nodes.get(key).label, 'Kring ' + key.slice(2));
+    }
+  }
   for (const f of S.facts) {
     const p = person(f.person_id);
     if (!p) continue;
