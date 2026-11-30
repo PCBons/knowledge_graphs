@@ -249,3 +249,16 @@ mark { background: #fde68a; color: #1f2937; border-radius: 3px; padding: 0 1px; 
 .detail .list li:has(.avatar) { align-items: center; flex-wrap: nowrap; gap: 10px; }
 .graph-bar button { white-space: nowrap; }
 .edit-form .field-hint { font-size: 12px; color: var(--muted); }
+
+/* Focus-navigatie */
+.graph-bar { right: 10px; flex-wrap: wrap; }
+.graph-bar .reset { font-weight: 600; }
+.graph-bar .reset:disabled { opacity: .5; cursor: default; }
+.crumbs {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent); border-radius: 8px; padding: 2px 6px;
+}
+.crumb { background: none; border: none; padding: 4px 6px; color: var(--accent); font-size: 13px; }
+.crumb:hover:not(:disabled) { text-decoration: underline; }
+.crumb.current { color: var(--text); font-weight: 600; cursor: default; }
+.crumbs .sep { color: var(--muted); }
