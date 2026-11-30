@@ -79,8 +79,16 @@ mark { background: #fde68a; color: #1f2937; border-radius: 3px; padding: 0 1px; 
   padding: 10px 16px; border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 700; font-size: 16px; white-space: nowrap; }
-.search { flex: 1; max-width: 640px; }
-.search input { width: 100%; padding: 9px 12px; border-radius: 999px; background: var(--panel); }
+.search { flex: 1; max-width: 640px; position: relative; }
+.search input { width: 100%; padding: 9px 40px 9px 14px; border-radius: 999px; background: var(--panel); }
+.search-key {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  min-width: 20px; height: 20px; display: grid; place-items: center; padding: 0 5px;
+  font: 600 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted);
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg);
+}
+/* Verbergen zodra je typt of de zoekbalk actief is */
+.search input:focus + .search-key, .search input:not(:placeholder-shown) + .search-key { display: none; }
 .actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 
 .menu { position: relative; }
