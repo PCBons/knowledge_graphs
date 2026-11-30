@@ -53,6 +53,9 @@ const MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 
 const S = {
   people: [], facts: [], relationships: [], events: [],
   selected: null,      // id van geselecteerde persoon
+  selectedConcept: null, // sleutel van geselecteerd begrip (bv. 'c:pizza')
+  mode: localStorage.getItem('kk-mode') || 'explore', // 'explore' of 'network'
+  expanded: new Set(), // uitgeklapte knopen in verkenmodus
   editing: false,      // basisgegevens in bewerkmodus
   isNew: false,        // nieuw persoon aan het aanmaken
   query: '',
@@ -233,18 +236,84 @@ function highlight(text, maxLen = 90) {
   return html;
 }
 
+// ---------- Kennisgraaf-model ----------
+// Naast mensen zijn er "begrippen": losse interesses, voorkeuren, tags, woonplaatsen en kringen.
+// Mensen met hetzelfde begrip (bv. "pizza") hangen aan dezelfde knoop.
+const KIND_COLORS = {
+  "Interesses & hobby's": '#2563eb', 'Houdt van': '#16a34a', 'Houdt niet van': '#dc2626',
+  'Eten & drinken': '#ea580c', 'Cadeau-ideeën': '#db2777', 'Dromen & doelen': '#7c3aed',
+  'Zorgen & stress': '#ca8a04', 'Werk & studie': '#0d9488', 'Levensverhaal': '#9333ea',
+  'Gezondheid': '#e11d48', 'Om op terug te komen': '#0284c7', 'Overig': '#64748b',
+  'Tag': '#475569', 'Woonplaats': '#0891b2',
+};
+const kindColor = (kind) => KIND_COLORS[kind] || (kind?.startsWith('Kring ') ? circleColor(kind.slice(6)) : circleColor(kind));
+const kindLabel = (kind) => (kind?.startsWith('Kring ') ? 'Kring' : kind);
+
+// "pizza, curry, ijsjes" → drie losse waarden. Lange zinnen blijven één geheel.
+function factItems(value) {
+  const v = String(value || '').trim();
+  const parts = v.split(/\s*[,;\n]\s*/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.every((s) => s.length <= 40)) return parts;
+  return v ? [v] : [];
+}
+const conceptKey = (text) => 'c:' + norm(text).replace(/^#/, '').replace(/\s+/g, ' ').trim();
+
+function buildModel() {
+  const nodes = new Map();
+  const adj = new Map();
+  const edges = new Map();
+  const link = (a, b, edge) => {
+    if (edges.has(edge.id)) return;
+    edges.set(edge.id, edge);
+    if (!adj.has(a)) adj.set(a, new Set());
+    if (!adj.has(b)) adj.set(b, new Set());
+    adj.get(a).add(b);
+    adj.get(b).add(a);
+  };
+  const attach = (p, key, label, kind, extra = {}) => {
+    if (!nodes.has(key)) nodes.set(key, { id: key, type: 'concept', label, kinds: {}, members: new Map() });
+    const c = nodes.get(key);
+    c.kinds[kind] = (c.kinds[kind] || 0) + 1;
+    if (!c.members.has(p.id)) c.members.set(p.id, []);
+    c.members.get(p.id).push({ kind, ...extra });
+    const pid = 'p:' + p.id;
+    link(pid, key, { id: `e:${p.id}:${key}`, from: pid, to: key, kind });
+  };
+
+  for (const p of S.people) nodes.set('p:' + p.id, { id: 'p:' + p.id, type: 'person', person: p });
+  for (const p of S.people) {
+    for (const t of String(p.tags || '').split(',').map((s) => s.trim()).filter(Boolean)) attach(p, conceptKey(t), t, 'Tag');
+    if (p.city) attach(p, conceptKey(p.city), p.city, 'Woonplaats');
+    if (p.circle && !p.is_me) attach(p, 'k:' + norm(p.circle), p.circle, 'Kring ' + norm(p.circle));
+  }
+  for (const f of S.facts) {
+    const p = person(f.person_id);
+    if (!p) continue;
+    for (const item of factItems(f.value)) attach(p, conceptKey(item), item, f.category, { factId: f.id, text: f.value });
+  }
+  for (const r of S.relationships) {
+    link('p:' + r.a_id, 'p:' + r.b_id, { id: 'r:' + r.id, from: 'p:' + r.a_id, to: 'p:' + r.b_id, rel: r });
+  }
+  for (const c of nodes.values()) {
+    // Bij gelijke stand wint een love-map-categorie van een tag (bepaalt de kleur).
+    const weight = ([k, n]) => n + (k === 'Tag' ? 0 : 0.5);
+    if (c.type === 'concept') c.kind = Object.entries(c.kinds).sort((a, b) => weight(b) - weight(a))[0][0];
+  }
+  return { nodes, adj, edges: [...edges.values()] };
+}
+let MODEL = { nodes: new Map(), adj: new Map(), edges: [] };
+
 // ---------- Graaf ----------
 function initGraph() {
   nodesDS = new vis.DataSet();
   edgesDS = new vis.DataSet();
   graphText = getComputedStyle(document.body).getPropertyValue('--text').trim() || graphText;
-  const textColor = graphText;
   const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#fff';
-  network = new vis.Network($('#graph'), { nodes: nodesDS, edges: edgesDS }, {
+  network = new vis.Network($('#graph-canvas'), { nodes: nodesDS, edges: edgesDS }, {
     nodes: {
       shape: 'dot',
       borderWidth: 2,
-      font: { color: textColor, size: 14, face: 'system-ui, sans-serif', strokeWidth: 3, strokeColor: bg },
+      font: { color: graphText, size: 14, face: 'system-ui, sans-serif', strokeWidth: 3, strokeColor: bg },
     },
     edges: {
       width: 1.5,
@@ -253,56 +322,167 @@ function initGraph() {
     },
     physics: {
       solver: 'forceAtlas2Based',
-      forceAtlas2Based: { gravitationalConstant: -60, springLength: 170, springConstant: 0.06 },
+      forceAtlas2Based: { gravitationalConstant: -60, springLength: 150, springConstant: 0.06 },
       stabilization: { iterations: 250 },
     },
     interaction: { hover: true, tooltipDelay: 200 },
   });
   network.on('click', (e) => {
-    if (e.nodes.length) select(e.nodes[0], false);
+    const id = e.nodes[0];
+    if (!id) return;
+    if (S.mode === 'network') return select(Number(id.slice(2)), false);
+    // Verkennen: klikken klapt een knoop uit (buren tonen) en opent het detail.
+    S.expanded.add(id);
+    if (id.startsWith('p:')) select(Number(id.slice(2)), false);
+    else selectConcept(id);
+  });
+  network.on('doubleClick', (e) => {
+    const id = e.nodes[0];
+    if (S.mode === 'network' && id?.startsWith('p:')) exploreFrom(id);
   });
 }
 
-function syncGraph() {
-  const matches = new Set(searchResults().map((r) => r.p.id));
-  const searching = !!S.query.trim();
-  const visibleIds = new Set(S.people.filter((p) => !S.hiddenCircles.has(norm(p.circle))).map((p) => p.id));
+function resetGraph() {
+  nodesDS.clear();
+  edgesDS.clear();
+  network.once('stabilized', () => network.fit({ animation: true }));
+}
 
-  const degree = {};
-  for (const r of S.relationships) {
-    degree[r.a_id] = (degree[r.a_id] || 0) + 1;
-    degree[r.b_id] = (degree[r.b_id] || 0) + 1;
+function setMode(mode) {
+  if (S.mode === mode) return;
+  S.mode = mode;
+  localStorage.setItem('kk-mode', mode);
+  if (mode === 'explore') {
+    const start = S.selectedConcept || (S.selected ? 'p:' + S.selected : me() ? 'p:' + me().id : null);
+    S.expanded = new Set(start ? [start] : []);
+  } else {
+    S.selectedConcept = null;
   }
+  resetGraph();
+  render();
+}
 
-  const wantNodes = S.people.filter((p) => visibleIds.has(p.id)).map((p) => {
-    const faded = searching && !matches.has(p.id);
-    const color = faded ? '#cbd5e1' : circleColor(p.is_me ? 'ik' : p.circle);
-    return {
-      id: p.id,
-      label: p.name,
-      shape: p.is_me ? 'star' : 'dot',
-      size: p.is_me ? 26 : 12 + Math.min(degree[p.id] || 0, 10) * 1.6,
-      color: { background: color, border: color, highlight: { background: color, border: '#111827' }, hover: { background: color, border: '#111827' } },
-      opacity: faded ? 0.35 : 1,
-      font: { color: faded ? '#94a3b8' : graphText },
-    };
-  });
-  const wantEdges = S.relationships
-    .filter((r) => visibleIds.has(r.a_id) && visibleIds.has(r.b_id))
-    .map((r) => {
-      const t = REL_BY_TYPE[r.type];
-      const faded = searching && !(matches.has(r.a_id) && matches.has(r.b_id));
-      return {
-        id: r.id,
-        from: r.a_id,
-        to: r.b_id,
-        label: r.type,
-        arrows: t?.inverse ? { to: { enabled: true, scaleFactor: 0.5 } } : '',
-        color: { color: EDGE_COLORS[t?.group || 'overig'], opacity: faded ? 0.15 : 0.7 },
-        dashes: t?.group === 'overig' || !t,
-        font: { color: faded ? 'rgba(0,0,0,0)' : '#64748b', strokeWidth: faded ? 0 : 3 },
-      };
-    });
+function exploreFrom(id) {
+  S.expanded = new Set([id]);
+  if (S.mode !== 'explore') {
+    S.mode = 'explore';
+    localStorage.setItem('kk-mode', 'explore');
+  }
+  resetGraph();
+  if (id.startsWith('p:')) select(Number(id.slice(2)), false);
+  else selectConcept(id);
+}
+
+function personNode(p, faded, degree) {
+  const color = faded ? '#cbd5e1' : circleColor(p.is_me ? 'ik' : p.circle);
+  return {
+    id: 'p:' + p.id,
+    label: p.name,
+    shape: p.is_me ? 'star' : 'dot',
+    size: p.is_me ? 26 : 12 + Math.min(degree || 0, 10) * 1.6,
+    borderWidth: 2,
+    color: { background: color, border: color, highlight: { background: color, border: '#111827' }, hover: { background: color, border: '#111827' } },
+    opacity: faded ? 0.35 : 1,
+    font: { color: faded ? '#94a3b8' : graphText, size: 14 },
+  };
+}
+
+function relEdge(r, faded) {
+  const t = REL_BY_TYPE[r.type];
+  return {
+    id: 'r:' + r.id,
+    from: 'p:' + r.a_id,
+    to: 'p:' + r.b_id,
+    label: r.type,
+    width: 1.5,
+    arrows: t?.inverse ? { to: { enabled: true, scaleFactor: 0.5 } } : '',
+    color: { color: EDGE_COLORS[t?.group || 'overig'], opacity: faded ? 0.15 : 0.7 },
+    dashes: t?.group === 'overig' || !t,
+    font: { color: faded ? 'rgba(0,0,0,0)' : '#64748b', strokeWidth: faded ? 0 : 3 },
+  };
+}
+
+function conceptLabel(c) {
+  const prefix = c.kind === 'Woonplaats' ? '📍 ' : c.kind === 'Tag' ? '#' : '';
+  const text = c.label.length > 60 ? c.label.slice(0, 57) + '…' : c.label;
+  return prefix + text;
+}
+
+function syncGraph() {
+  MODEL = buildModel();
+  const tokens = norm(S.query).split(/\s+/).filter(Boolean);
+  const searching = tokens.length > 0;
+  const matches = new Set(searchResults().map((r) => r.p.id));
+  const hiddenPerson = (p) => S.hiddenCircles.has(norm(p.circle));
+  const wantNodes = [];
+  const wantEdges = [];
+
+  if (S.mode === 'network') {
+    const visibleIds = new Set(S.people.filter((p) => !hiddenPerson(p)).map((p) => p.id));
+    const degree = {};
+    for (const r of S.relationships) {
+      degree[r.a_id] = (degree[r.a_id] || 0) + 1;
+      degree[r.b_id] = (degree[r.b_id] || 0) + 1;
+    }
+    for (const p of S.people) {
+      if (visibleIds.has(p.id)) wantNodes.push(personNode(p, searching && !matches.has(p.id), degree[p.id]));
+    }
+    for (const r of S.relationships) {
+      if (visibleIds.has(r.a_id) && visibleIds.has(r.b_id)) {
+        wantEdges.push(relEdge(r, searching && !(matches.has(r.a_id) && matches.has(r.b_id))));
+      }
+    }
+  } else {
+    // Verkennen: uitgeklapte knopen + hun directe buren, en alle verbanden daartussen.
+    for (const id of [...S.expanded]) if (!MODEL.nodes.has(id)) S.expanded.delete(id);
+    if (!S.expanded.size && me()) S.expanded.add('p:' + me().id);
+    const visible = new Set();
+    for (const id of S.expanded) {
+      visible.add(id);
+      for (const n of MODEL.adj.get(id) || []) {
+        const node = MODEL.nodes.get(n);
+        if (node.type === 'person' && hiddenPerson(node.person)) continue;
+        visible.add(n);
+      }
+    }
+    for (const id of visible) {
+      const node = MODEL.nodes.get(id);
+      if (node.type === 'person') {
+        const pn = personNode(node.person, searching && !matches.has(node.person.id), MODEL.adj.get(id)?.size / 2);
+        if (S.expanded.has(id)) pn.font.bold = true;
+        wantNodes.push(pn);
+        continue;
+      }
+      const faded = searching && !tokens.every((t) => norm(node.label).includes(t));
+      const color = kindColor(node.kind);
+      const shared = node.members.size > 1;
+      wantNodes.push({
+        id,
+        label: conceptLabel(node) + (shared ? `  ·${node.members.size}` : ''),
+        shape: 'box',
+        size: 25,
+        borderWidth: shared ? 2.5 : 1,
+        margin: 7,
+        widthConstraint: { maximum: 180 },
+        color: {
+          background: color + '26', border: color,
+          highlight: { background: color + '55', border: color }, hover: { background: color + '40', border: color },
+        },
+        opacity: faded ? 0.3 : 1,
+        font: { color: faded ? '#94a3b8' : graphText, size: 13, bold: S.expanded.has(id) },
+      });
+    }
+    for (const e of MODEL.edges) {
+      if (!visible.has(e.from) || !visible.has(e.to)) continue;
+      if (e.rel) { wantEdges.push(relEdge(e.rel, false)); continue; }
+      wantEdges.push({
+        id: e.id, from: e.from, to: e.to, label: '', arrows: '', width: 1.2,
+        dashes: e.kind === 'Houdt niet van',
+        color: { color: kindColor(e.kind), opacity: 0.6 },
+        font: { color: 'rgba(0,0,0,0)', strokeWidth: 0 },
+      });
+    }
+  }
 
   const wantNodeIds = new Set(wantNodes.map((n) => n.id));
   const wantEdgeIds = new Set(wantEdges.map((e) => e.id));
@@ -311,8 +491,79 @@ function syncGraph() {
   nodesDS.update(wantNodes);
   edgesDS.update(wantEdges);
 
-  if (S.selected && wantNodeIds.has(S.selected)) network.selectNodes([S.selected]);
+  const sel = S.selectedConcept || (S.selected ? 'p:' + S.selected : null);
+  if (sel && wantNodeIds.has(sel)) network.selectNodes([sel]);
   else network.unselectAll();
+  renderGraphBar(wantNodes);
+}
+
+function renderGraphBar(wantNodes) {
+  const kinds = new Map();
+  if (S.mode === 'explore') {
+    for (const n of wantNodes) {
+      if (n.id.startsWith('p:')) continue;
+      const k = MODEL.nodes.get(n.id).kind;
+      kinds.set(kindLabel(k), kindColor(k));
+    }
+  }
+  $('#graph-bar').innerHTML = `
+    <div class="seg">
+      <button data-mode="explore" class="${S.mode === 'explore' ? 'on' : ''}" title="Klik op een knoop om die uit te klappen">Verkennen</button>
+      <button data-mode="network" class="${S.mode === 'network' ? 'on' : ''}" title="Alle mensen en hun relaties">Netwerk</button>
+    </div>
+    ${S.mode === 'explore'
+      ? `<button data-action="explore-reset" title="Alleen de geselecteerde knoop en zijn buren tonen">Opnieuw vanaf selectie</button>`
+      : `<span class="hint-inline">Dubbelklik iemand om te verkennen</span>`}`;
+  const legend = $('#graph-legend');
+  legend.innerHTML = [...kinds].map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)}</span>`).join('');
+  legend.hidden = !kinds.size;
+}
+
+function selectConcept(key) {
+  S.selectedConcept = key;
+  S.selected = null;
+  S.editing = false;
+  S.isNew = false;
+  render();
+}
+
+function openConcept(key) {
+  if (S.mode !== 'explore') return exploreFrom(key);
+  S.expanded.add(key);
+  selectConcept(key);
+  if (nodesDS.get(key)) network.focus(key, { scale: 1, animation: { duration: 500 } });
+}
+
+function renderConceptDetail(el) {
+  const c = MODEL.nodes.get(S.selectedConcept);
+  if (!c) { S.selectedConcept = null; el.hidden = true; return; }
+  const kinds = Object.keys(c.kinds);
+  const members = [...c.members].map(([pid, links]) => ({ p: person(pid), links })).filter((m) => m.p)
+    .sort((a, b) => a.p.name.localeCompare(b.p.name));
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="detail-head">
+      <span class="avatar lg concept" style="background:${kindColor(c.kind)}">${esc(c.kind === 'Woonplaats' ? '📍' : c.kind === 'Tag' ? '#' : c.label[0]?.toUpperCase())}</span>
+      <div class="detail-title">
+        <h2>${esc(c.label)}</h2>
+        <div>${kinds.map((k) => `<span class="badge" style="--c:${kindColor(k)}">${esc(kindLabel(k))}</span>`).join(' ')}</div>
+      </div>
+      <div class="detail-actions"><button class="icon" data-action="close" title="Sluiten">✕</button></div>
+    </div>
+    <section>
+      <h3>${members.length === 1 ? '1 persoon' : `${members.length} mensen`}</h3>
+      <ul class="list">
+        ${members.map(({ p, links }) => `
+          <li>
+            ${avatar(p)}
+            <span class="row-main">
+              <button class="link" data-person="${p.id}">${esc(p.name)}</button>
+              <span class="row-sub">${[...new Set(links.map((l) => kindLabel(l.kind)))].map(esc).join(', ')}${
+                links.some((l) => l.text && l.text !== c.label) ? ` · “${esc(links.find((l) => l.text && l.text !== c.label).text)}”` : ''}</span>
+            </span>
+          </li>`).join('')}
+      </ul>
+    </section>`;
 }
 
 // ---------- Filters ----------
@@ -438,15 +689,18 @@ function renderGaps() {
 // ---------- Detailpaneel ----------
 function select(id, focus = true) {
   S.selected = id;
+  S.selectedConcept = null;
+  if (S.mode === 'explore') S.expanded.add('p:' + id);
   S.editing = false;
   S.isNew = false;
   S.addCategory = '';
   render();
-  if (focus && nodesDS.get(id)) network.focus(id, { scale: 1.1, animation: { duration: 500 } });
+  if (focus && nodesDS.get('p:' + id)) network.focus('p:' + id, { scale: 1.1, animation: { duration: 500 } });
 }
 
 function closeDetail() {
   S.selected = null;
+  S.selectedConcept = null;
   S.editing = false;
   S.isNew = false;
   render();
@@ -460,6 +714,7 @@ function renderDetail() {
     el.querySelector('input[name=name]')?.focus();
     return;
   }
+  if (S.selectedConcept) return renderConceptDetail(el);
   const p = person(S.selected);
   if (!p) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
@@ -488,6 +743,7 @@ function renderDetail() {
         </div>
       </div>
       <div class="detail-actions">
+        <button class="icon" data-action="explore" title="Verken in de graaf">◎</button>
         <button class="icon" data-action="edit" title="Bewerken">✎</button>
         <button class="icon" data-action="close" title="Sluiten">✕</button>
       </div>
@@ -495,8 +751,8 @@ function renderDetail() {
 
     <div class="facts-grid">
       ${p.birthday ? `<div><span class="k">Verjaardag</span>${esc(formatDate(p.birthday))}${a !== null ? ` <span class="muted">(${a})</span>` : ''}</div>` : ''}
-      ${p.city ? `<div><span class="k">Woonplaats</span><button class="link" data-search="${esc(p.city)}" title="Wie woont er nog meer?">${esc(p.city)}</button></div>` : ''}
-      ${p.tags ? `<div><span class="k">Tags</span>${p.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => `<button class="tag" data-search="${esc(t)}">${esc(t)}</button>`).join(' ')}</div>` : ''}
+      ${p.city ? `<div><span class="k">Woonplaats</span><button class="link" data-concept="${esc(conceptKey(p.city))}" title="Wie woont er nog meer?">${esc(p.city)}</button></div>` : ''}
+      ${p.tags ? `<div><span class="k">Tags</span>${p.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => `<button class="tag" data-concept="${esc(conceptKey(t))}">${esc(t)}</button>`).join(' ')}</div>` : ''}
     </div>
     ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
 
@@ -529,7 +785,7 @@ function renderDetail() {
           <ul class="list">
             ${byCat[c].map((f) => `
               <li class="fact" data-fact="${f.id}">
-                <span class="fact-value">${esc(f.value)}</span>
+                <span class="fact-value">${factValueHtml(f)}</span>
                 <span class="fact-meta" title="${esc(f.updated_at)}">${relativeTime(f.updated_at)}</span>
                 <button class="icon sm" data-action="edit-fact" data-id="${f.id}" title="Bewerken">✎</button>
                 <button class="icon sm" data-del="facts" data-id="${f.id}" title="Verwijderen">✕</button>
@@ -539,7 +795,7 @@ function renderDetail() {
 
       <form class="add-fact" data-form="fact">
         <input name="category" list="categories" placeholder="Categorie" value="${esc(S.addCategory || 'Interesses & hobby\'s')}" required>
-        <textarea name="value" rows="2" placeholder="${esc(CATEGORIES.find((c) => c.name === S.addCategory)?.prompt || 'Wat weet je?')}" required></textarea>
+        <textarea name="value" rows="2" placeholder="${esc((CATEGORIES.find((c) => c.name === S.addCategory)?.prompt || 'Wat weet je?') + ' Meerdere? Scheid met komma\'s.')}" required></textarea>
         <button type="submit" class="primary">Toevoegen</button>
       </form>
       <datalist id="categories">${allCats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -567,6 +823,16 @@ function renderDetail() {
 
     ${p.is_me ? '' : `<div class="danger-zone"><button class="danger" data-action="delete-person">Persoon verwijderen</button></div>`}
   `;
+}
+
+function factValueHtml(f) {
+  const items = factItems(f.value);
+  if (items.length === 1 && items[0].length > 40) return esc(f.value);
+  return items.map((it) => {
+    const key = conceptKey(it);
+    const n = MODEL.nodes.get(key)?.members.size || 1;
+    return `<button class="value-chip" data-concept="${esc(key)}" style="--c:${kindColor(f.category)}" title="${n > 1 ? n + ' mensen' : 'Alleen deze persoon'}">${esc(it)}${n > 1 ? ` <b>${n}</b>` : ''}</button>`;
+  }).join(' ');
 }
 
 function editForm(p, isNew) {
@@ -607,10 +873,10 @@ async function refresh() {
 }
 
 function render() {
+  syncGraph();
   renderFilters();
   renderSidebar();
   renderDetail();
-  syncGraph();
 }
 
 async function onSubmit(e) {
@@ -640,7 +906,7 @@ async function onSubmit(e) {
         }
         S.editing = false;
         await refresh();
-        if (nodesDS.get(S.selected)) network.focus(S.selected, { scale: 1.1, animation: { duration: 500 } });
+        if (nodesDS.get('p:' + S.selected)) network.focus('p:' + S.selected, { scale: 1.1, animation: { duration: 500 } });
         break;
       }
       case 'fact': {
@@ -674,6 +940,8 @@ async function onClick(e) {
   if (!t) return;
 
   if (t.dataset.person) return select(Number(t.dataset.person));
+  if (t.dataset.concept) return openConcept(t.dataset.concept);
+  if (t.dataset.mode) return setMode(t.dataset.mode);
   if (t.dataset.tab) { S.tab = t.dataset.tab; return renderSidebar(); }
   if (t.dataset.circle !== undefined) {
     const c = t.dataset.circle;
@@ -702,9 +970,15 @@ async function onClick(e) {
 
   switch (t.dataset.action) {
     case 'new':
-      S.isNew = true; S.editing = false; S.selected = null;
+      S.isNew = true; S.editing = false; S.selected = null; S.selectedConcept = null;
       return render();
     case 'close': return closeDetail();
+    case 'explore': return exploreFrom('p:' + S.selected);
+    case 'explore-reset': {
+      const sel = S.selectedConcept || (S.selected ? 'p:' + S.selected : null);
+      if (sel) exploreFrom(sel);
+      return;
+    }
     case 'edit': S.editing = true; return renderDetail();
     case 'cancel-edit': S.editing = false; return renderDetail();
     case 'delete-person': {
@@ -779,7 +1053,7 @@ $('#login-form').addEventListener('submit', async (e) => {
 document.addEventListener('submit', onSubmit);
 document.addEventListener('click', onClick);
 
-$('#btn-add').addEventListener('click', () => { S.isNew = true; S.editing = false; S.selected = null; render(); });
+$('#btn-add').addEventListener('click', () => { S.isNew = true; S.editing = false; S.selected = null; S.selectedConcept = null; render(); });
 $('#btn-fit').addEventListener('click', () => { network.fit({ animation: true }); $('.menu').open = false; });
 $('#btn-logout').addEventListener('click', async () => { await api('POST', '/api/logout'); location.reload(); });
 
